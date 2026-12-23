@@ -8,6 +8,8 @@ and multiple corruption families without retraining the same fold repeatedly.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import sys
 from pathlib import Path
@@ -25,6 +27,7 @@ from src.evaluation.real_data_validation import (
     train_reference_models,
 )
 from src.evaluation.validation_run import ReportStatus, run_validation
+from src.stress_audit import CORRUPTIONS, MANIFEST, MODELS, check_tables, validate_manifest
 
 logging.basicConfig(
     level=logging.INFO,
@@ -34,8 +37,8 @@ logger = logging.getLogger("RealDataStressSuite")
 
 TARGET_CELLS = ["CS2_33", "CS2_34", "CS2_35", "CS2_36", "CS2_37", "CS2_38"]
 SEEDS = [42, 123, 456, 789, 1024]
-CORRUPTIONS = ("gaussian", "bias_drift", "impulse_spikes", "missing_segments")
-MODEL_ORDER = ("pinn", "lstm")
+MODEL_ORDER = MODELS
+SEVERITY = 0.5
 TRAINING_SEED = 42
 PROTOCOL_LABELS = {
     "same_cell": "Same-Cell Noise Robustness",
@@ -53,6 +56,25 @@ def load_target_cells() -> dict[str, tuple]:
     if len(available_paths) < 2:
         raise RuntimeError("At least two CALCE cells are required for the stress suite.")
     return load_calce_cells(available_paths)
+
+
+def build_manifest(cells: dict[str, tuple]) -> dict:
+    """Identify the actual numeric inputs, independent of extra CSV fields and paths."""
+    inputs = {}
+    for cell, (cycles, capacity) in cells.items():
+        digest = hashlib.sha256()
+        for vector in (cycles, capacity):
+            digest.update(vector.astype("<f8", copy=False).tobytes())
+        inputs[cell] = {"cycles": len(cycles), "trajectory_sha256": digest.hexdigest()}
+    return {
+        "schema": "stress-suite/v1",
+        "training_seed": TRAINING_SEED,
+        "severity": SEVERITY,
+        "seeds": SEEDS,
+        "corruptions": list(CORRUPTIONS),
+        "target_cells": TARGET_CELLS,
+        "cells": inputs,
+    }
 
 
 def prepare_same_cell_protocol(cells: dict[str, tuple]) -> dict[str, dict[str, object]]:
@@ -176,11 +198,13 @@ def build_markdown_report(
         "## Experimental Setup",
         "",
         "- **Protocols**: same-cell noise robustness and LOGO cross-cell validation",
-        "- **Cells**: CALCE CS2_33-CS2_38",
-        "- **Training seed**: 42 for each protocol fold",
-        "- **Seeds**: 42, 123, 456, 789, 1024",
-        "- **Corruptions**: Gaussian noise, bias drift, impulse spikes, missing segments",
-        "- **Severity**: 50% scale relative to per-cell capacity variability",
+        f"- Evaluated cells — {', '.join(detailed_df['cell_id'].unique())}",
+        f"- Target cells — {', '.join(TARGET_CELLS)}",
+        f"- Training seed per fold — {TRAINING_SEED}",
+        f"- Corruption seeds — {', '.join(map(str, SEEDS))}",
+        f"- Corruptions — {', '.join(CORRUPTION_DISPLAY_NAMES[k] for k in CORRUPTIONS)}",
+        f"- Corruption severity parameter — {SEVERITY:g}",
+        "- Both models use the observed capacity signal for reconstruction.",
         "- **Reporting**: seed-level cell averages summarized as mean ± std across seeds",
         "",
     ]
@@ -228,10 +252,8 @@ def build_markdown_report(
             "## Interpretation",
             "",
             "- Same-cell and LOGO are reported separately to prevent protocol leakage in the repository narrative.",
-            "- Multi-seed statistics show whether the real-data conclusions are stable "
-            "or just artifacts of one random corruption draw.",
-            "- Additional corruption families are reported as stress tests, "
-            "not as replacements for the baseline Gaussian protocol.",
+            "- Seed variation describes repeated corruption draws with fixed training seeds.",
+            "- Both models share exponential smoothing and a running-minimum projection.",
         ]
     )
 
@@ -241,11 +263,14 @@ def build_markdown_report(
 
 def _run(output_dir: Path) -> ReportStatus:
     cells = load_target_cells()
+    status: ReportStatus = "SUCCESS" if len(cells) == len(TARGET_CELLS) else "PARTIAL"
+    manifest = build_manifest(cells)
+    validate_manifest(manifest, status)
     same_cell_bundle = prepare_same_cell_protocol(cells)
     logo_bundle = prepare_logo_protocol(cells)
 
-    same_cell_detail, same_cell_seed = run_protocol_sweep("same_cell", same_cell_bundle)
-    logo_detail, logo_seed = run_protocol_sweep("logo", logo_bundle)
+    same_cell_detail, same_cell_seed = run_protocol_sweep("same_cell", same_cell_bundle, SEVERITY)
+    logo_detail, logo_seed = run_protocol_sweep("logo", logo_bundle, SEVERITY)
 
     detailed_df = pd.concat([same_cell_detail, logo_detail], ignore_index=True)
     seed_summary_df = pd.concat([same_cell_seed, logo_seed], ignore_index=True)
@@ -259,12 +284,14 @@ def _run(output_dir: Path) -> ReportStatus:
     detailed_df.to_csv(detailed_path, index=False)
     seed_summary_df.to_csv(seed_summary_path, index=False)
     summary_df.to_csv(summary_path, index=False)
+    (output_dir / MANIFEST).write_text(json.dumps(manifest, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    check_tables(output_dir, manifest, status)
     build_markdown_report(summary_df, detailed_df, report_path)
 
     logger.info("Detailed rows saved: %s", detailed_path)
     logger.info("Seed summary saved: %s", seed_summary_path)
     logger.info("Aggregated summary saved: %s", summary_path)
-    return "SUCCESS" if len(cells) == len(TARGET_CELLS) else "PARTIAL"
+    return status
 
 
 def main() -> None:

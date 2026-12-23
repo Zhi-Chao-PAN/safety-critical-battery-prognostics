@@ -125,6 +125,7 @@ def test_validation_scripts_use_protocol_specific_titles():
             "stress_suite",
             [
                 "real_data_stress_suite_details.csv",
+                "stress_suite_manifest.json",
                 "real_data_stress_suite_seed_summary.csv",
                 "real_data_stress_suite_summary.csv",
                 "real_data_stress_suite_report.md",
@@ -186,6 +187,19 @@ def test_validation_runs_isolate_success_and_failure(script, protocol, artifacts
     (partial,) = set(run_root.iterdir()) - {success}
     assert {path.name for path in partial.iterdir()} == {*artifacts, "PARTIAL"}
     assert (partial / "PARTIAL").read_bytes() == b""
+    if protocol == "stress_suite":
+        from src.stress_audit import audit, compare
+
+        full = audit(success)
+        subset = audit(partial)
+        assert full.describe()["detail_rows"] == 8
+        assert subset.spec["target_cells"] == [*cells, "MISSING"]
+        assert list(subset.spec["cells"]) == cells
+        report = (partial / "real_data_stress_suite_report.md").read_text(encoding="utf-8")
+        assert "Evaluated cells — CELL_A, CELL_B\n" in report
+        assert "Corruption seeds — 42\n" in report
+        with pytest.raises(ValueError, match="two SUCCESS"):
+            compare(full, subset)
 
     for second_value in (np.nan, np.inf, -np.inf):
         previous_runs = set(run_root.iterdir())

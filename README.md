@@ -183,6 +183,52 @@ These values come from earlier repository reports and are environment-specific; 
 
 ## 🚀 Quick Start
 
+### Check the saved stress suite with Python alone
+
+From the repository root, use Python 3.10+ to recompute both levels of
+aggregation from the published CSVs. This requires no dependencies or training.
+
+```sh
+python -m src.stress_audit
+# baseline SNAPSHOT | 480 details | 80 seed means | 16 summaries verified
+```
+
+The snapshot has six cells, five corruption seeds, four corruptions, two
+protocols and two models. The audit checks the complete grid, averages the
+cells equally per seed, then recomputes each mean and sample standard deviation
+across seeds. A single seed uses the writer's zero convention for the standard
+deviation. CSV comparisons allow relative error `1e-9` or absolute error `1e-12`.
+This checks table consistency only. The historical CSVs lack input fingerprints
+and cycle counts, so the audit cannot reconstruct individual predictions or
+verify the original input files.
+
+### Inspect or compare new stress runs
+
+Pass one run directory to inspect it, or two to compare them. Replace the
+example paths with those logged by `scripts/validate_real_data_stress_suite.py`.
+
+```sh
+python -m src.stress_audit path/to/run-a
+python -m src.stress_audit path/to/run-a path/to/run-b --json
+```
+
+Each new stress run saves `stress_suite_manifest.json` with its target and
+evaluated cells, training seed, corruption draws, severity and cycle counts.
+Each SHA-256 digest covers the loaded cycle vector followed by the capacity
+vector as little-endian float64 values. Other CSV columns are excluded.
+The script checks all three tables before marking the run complete. The
+reader also checks that upward-step percentages agree with counts divided
+by adjacent pairs.
+
+A single `PARTIAL` run can be inspected. Comparisons require two `SUCCESS`
+runs with matching manifests. Each row shows the second run minus the first
+for one protocol, corruption and model. RMSE uses Ah and rate differences
+use percentage points. The largest absolute paired RMSE change retains its
+sign, cell and corruption seed so opposite changes remain visible even when
+the group mean stays flat. The CLI exits 1 on invalid evidence or mismatched
+designs. Matching manifests alone cannot establish identical software,
+hardware, or model weights.
+
 ### Offline synthetic scoring example
 
 Use a Python 3.10+ environment with the core dependencies from `pyproject.toml`
@@ -235,6 +281,11 @@ python scripts/validate_real_data_logo.py
 # Run unit tests
 python -m pytest tests/ -v
 ```
+
+CALCE inputs need exactly one `cycle` column and one `capacity` column, with
+finite numeric values, consistent record widths and strictly increasing
+cycles. Gaps and extra columns are allowed. Every evaluation signal must
+match the cycle axis. Invalid trajectories stop the run.
 
 The same-cell, LOGO, and corruption stress scripts check the model's mean capacity
 trajectory before smoothing or monotonic projection. A non-finite value stops the
