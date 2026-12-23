@@ -361,7 +361,7 @@ class SPMConstraint(nn.Module):
         loss_c = torch.mean((pred_c_cathode - target_c_cathode) ** 2)
         return (loss_a + loss_c) * self.weight
     
-    def get_parameters(self) -> Dict[str, torch.Tensor]:
+    def get_parameters(self) -> dict[str, torch.Tensor]:
         """Get trainable SPM parameters."""
         return {
             "D_s_a": self.spm.D_s_a,

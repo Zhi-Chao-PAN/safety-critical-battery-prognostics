@@ -358,7 +358,7 @@ class TrainingLoop:
             
             val_loss = None
             if val_loader is not None:
-                val_loss = self._validate(model, val_loader, loss)
+                val_loss = self._validate(model, val_loader, loss_fn)
             
             loss_dict = {
                 "total_loss": epoch_loss,

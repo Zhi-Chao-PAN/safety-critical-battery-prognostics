@@ -10,34 +10,26 @@ Tests verify:
   6. predict_single_battery() convenience method
 
 All tests use synthetic data to avoid requiring actual NASA .mat files.
-Tests are skipped if chronos-forecasting is not installed.
+The loader uses an in-memory substitute for the optional chronos package.
 """
 
 import json
 import sys
-from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 import pytest
 import torch
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-# Check if chronos is available
-try:
-    import chronos  # noqa: F401
-    CHRONOS_AVAILABLE = True
-except ImportError:
-    CHRONOS_AVAILABLE = False
-
-skip_no_chronos = pytest.mark.skipif(
-    not CHRONOS_AVAILABLE,
-    reason="chronos-forecasting not installed"
-)
+from src.models import chronos_model
 
 
 class _FakeChronosPipeline:
     """Deterministic local stand-in for ChronosPipeline used in unit tests."""
+
+    @classmethod
+    def from_pretrained(cls, model_id, *, device_map, dtype):
+        return cls()
 
     def predict(
         self,
@@ -58,24 +50,21 @@ class _FakeChronosPipeline:
         return forecast.unsqueeze(0)
 
 
-@pytest.fixture(autouse=CHRONOS_AVAILABLE)
+@pytest.fixture(autouse=True)
 def fake_chronos_pipeline(monkeypatch):
-    """Replace live Chronos loading with a deterministic in-memory stub."""
-    if not CHRONOS_AVAILABLE:
-        yield
-        return
-
-    from src.models.chronos_model import ChronosZeroShotModel
-
-    def _ensure_pipeline(self):
-        if self._pipeline is None:
-            self._pipeline = _FakeChronosPipeline()
-
-    monkeypatch.setattr(ChronosZeroShotModel, "_ensure_pipeline", _ensure_pipeline)
-    yield
+    """Keep the adapter's dependency probe and lazy loading code under test."""
+    module = ModuleType("chronos")
+    module.ChronosPipeline = _FakeChronosPipeline
+    monkeypatch.setitem(sys.modules, "chronos", module)
+    monkeypatch.setattr(chronos_model, "_chronos_available", None)
 
 
-@skip_no_chronos
+def test_missing_dependency_provides_install_hint(monkeypatch):
+    monkeypatch.setitem(sys.modules, "chronos", None)
+    with pytest.raises(ImportError, match="pip install chronos-forecasting"):
+        chronos_model.ChronosZeroShotModel()
+
+
 class TestChronosInterface:
     """Verify ChronosZeroShotModel conforms to BatteryModel ABC."""
 
@@ -106,7 +95,6 @@ class TestChronosInterface:
         assert model.name == "chronos_zero_shot"
 
 
-@skip_no_chronos
 class TestChronosPredict:
     """Test prediction shapes and values on synthetic data."""
 
@@ -176,7 +164,6 @@ class TestChronosPredict:
         assert upper.shape == (10,)
 
 
-@skip_no_chronos
 class TestChronosDistribution:
     """Test predict_distribution returns proper sample matrix."""
 
@@ -202,7 +189,6 @@ class TestChronosDistribution:
         assert samples.shape == (n_samples, 10)
 
 
-@skip_no_chronos
 class TestChronosFitIsNoop:
     """Verify that fit() does not modify model weights."""
 
@@ -234,7 +220,6 @@ class TestChronosFitIsNoop:
         assert len(model._context) == 50
 
 
-@skip_no_chronos
 class TestChronosSaveLoad:
     """Test config serialization roundtrip."""
 
