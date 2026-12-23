@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from src.evaluation.real_data_validation import (
     CellResult,
     InvalidCapacityPredictionError,
+    InvalidTrajectoryError,
     evaluate_models_on_cell,
     generate_figure,
     generate_report,
@@ -98,7 +99,7 @@ def _run(output_dir: Path) -> ReportStatus:
             continue
         try:
             results.append(run_logo_fold(held_out_cell, cells))
-        except InvalidCapacityPredictionError:
+        except (InvalidCapacityPredictionError, InvalidTrajectoryError):
             raise
         except Exception as exc:
             logger.error("Failed on held-out cell %s: %s", held_out_cell, exc)

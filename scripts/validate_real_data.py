@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from src.evaluation.real_data_validation import (
     CellResult,
     InvalidCapacityPredictionError,
+    InvalidTrajectoryError,
     evaluate_models_on_cell,
     generate_figure,
     generate_report,
@@ -90,7 +91,7 @@ def _run(output_dir: Path) -> ReportStatus:
             continue
         try:
             results.append(run_cell_experiment(cell_path))
-        except InvalidCapacityPredictionError:
+        except (InvalidCapacityPredictionError, InvalidTrajectoryError):
             raise
         except Exception as exc:
             failed_cells += 1

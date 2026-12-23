@@ -8,6 +8,7 @@ The same helpers are used by:
 
 from __future__ import annotations
 
+import csv
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,12 +77,53 @@ class CellResult:
     evaluations: dict[str, dict[str, ModelMetrics]]
 
 
+class InvalidTrajectoryError(ValueError):
+    """A reference or condition cannot be aligned to the cycle axis."""
+
+
+def _vector(values: np.ndarray, context: str, length: int | None = None) -> np.ndarray:
+    vector = np.asarray(values)
+    if vector.ndim != 1 or not vector.size or vector.dtype.kind not in "fiu":
+        raise InvalidTrajectoryError(f"{context}: expected a nonempty 1-D numeric vector")
+    if length is not None and len(vector) != length:
+        raise InvalidTrajectoryError(f"{context}: expected {length} values, got {len(vector)}")
+    vector = vector.astype(np.float64, copy=False)
+    invalid = np.flatnonzero(~np.isfinite(vector))
+    if invalid.size:
+        raise InvalidTrajectoryError(f"{context}: non-finite value at index {invalid[0]}")
+    return vector
+
+
+def _reference(cell: str, cycles: np.ndarray, capacity: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    cycles = _vector(cycles, f"{cell} cycle")
+    invalid = np.flatnonzero(cycles[1:] <= cycles[:-1])
+    if invalid.size:
+        raise InvalidTrajectoryError(f"{cell}: cycles must increase strictly at index {invalid[0] + 1}")
+    return cycles, _vector(capacity, f"{cell} capacity", len(cycles))
+
+
 def load_calce_cell(cell_path: Path) -> tuple[np.ndarray, np.ndarray]:
-    """Load a CALCE cell CSV and return (cycles, capacities)."""
-    df = pd.read_csv(cell_path)
-    cycles = df["cycle"].values.astype(float)
-    capacity = df["capacity"].values.astype(float)
-    return cycles, capacity
+    """Check required columns before pandas can rename duplicate headers."""
+    try:
+        return _read_reference(cell_path)
+    except (csv.Error, UnicodeError, pd.errors.ParserError) as exc:
+        raise InvalidTrajectoryError(f"{cell_path.name}: malformed CSV") from exc
+
+
+def _read_reference(cell_path: Path) -> tuple[np.ndarray, np.ndarray]:
+    with cell_path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.reader(stream, strict=True)
+        header = next(reader, [])
+        for name in ("cycle", "capacity"):
+            if header.count(name) != 1:
+                raise InvalidTrajectoryError(f"{cell_path.name}: expected exactly one {name} column")
+        # Extra fields can silently shift the index and both columns in pandas.
+        for line, row in enumerate(reader, 2):
+            if len(row) != len(header):
+                raise InvalidTrajectoryError(f"{cell_path.name}: wrong field count in record {line}")
+        stream.seek(0)
+        frame = pd.read_csv(stream)
+    return _reference(cell_path.name, frame["cycle"].to_numpy(), frame["capacity"].to_numpy())
 
 
 def load_calce_cells(cell_paths: list[Path]) -> dict[str, tuple[np.ndarray, np.ndarray]]:
@@ -349,6 +391,14 @@ def evaluate_models_on_signals(
     if not signals:
         raise ValueError("At least one evaluation signal is required")
 
+    if not models:
+        raise ValueError("At least one model is required")
+    cycles, capacity = _reference(cell_id, cycles, capacity)
+    signals = {
+        key: _vector(signal, f"{cell_id} condition={key}", len(cycles)) for key, signal in signals.items()
+    }
+    if scatter_condition is not None and scatter_condition not in signals:
+        raise InvalidTrajectoryError(f"{cell_id}: unknown scatter condition {scatter_condition}")
     highlighted_condition = scatter_condition
     if highlighted_condition is None:
         highlighted_condition = next((name for name in signals if name != "clean"), None)
@@ -363,7 +413,12 @@ def evaluate_models_on_signals(
             predicted_capacity = _predict_capacity(
                 model, cell_id, cycles, signal, model_name=model_name, condition=condition
             )
-            rmse = float(np.sqrt(np.mean((predicted_capacity - capacity) ** 2)))
+            with np.errstate(over="ignore", invalid="ignore"):
+                rmse = float(np.sqrt(np.mean((predicted_capacity - capacity) ** 2)))
+            if not np.isfinite(rmse):
+                raise InvalidCapacityPredictionError(
+                    f"cell={cell_id}, model={model_name}, condition={condition}: non-finite RMSE"
+                )
             violations, violation_rate = compute_violations(predicted_capacity)
             condition_results[condition] = ModelMetrics(
                 rmse=rmse,
