@@ -10,11 +10,11 @@ logger = logging.getLogger(__name__)
 class HierarchicalBayesianModel(BaseEstimator, RegressorMixin):
     """
     Hierarchical Bayesian Regression Model for Battery RUL.
-    
+
     Implements a partial pooling model:
         y ~ Normal(alpha[j] + beta * X, sigma)
         alpha[j] ~ Normal(mu_alpha, sigma_alpha)
-        
+
     Adheres to scikit-learn interface guidelines.
     """
 
@@ -33,10 +33,12 @@ class HierarchicalBayesianModel(BaseEstimator, RegressorMixin):
         self.model = None
         self.feature_names_ = None
 
-    def fit(self, X: np.ndarray, y: np.ndarray, groups: np.ndarray, feature_names: list[str] | None = None) -> 'HierarchicalBayesianModel':
+    def fit(
+        self, X: np.ndarray, y: np.ndarray, groups: np.ndarray, feature_names: list[str] | None = None
+    ) -> "HierarchicalBayesianModel":
         """
         Fit the Hierarchical Bayesian model using NUTS sampler.
-        
+
         Args:
             X: Feature matrix (n_samples, n_features)
             y: Target vector (n_samples,)
@@ -92,7 +94,7 @@ class HierarchicalBayesianModel(BaseEstimator, RegressorMixin):
             mu = alpha[group_idx_data] + pm.math.dot(X_data, beta)
 
             # Likelihood
-            likelihood = pm.Normal("likelihood", mu=mu, sigma=sigma, observed=y_data)
+            pm.Normal("likelihood", mu=mu, sigma=sigma, observed=y_data)
 
             # Sampling
             logger.info("Starting NUTS sampling...")
@@ -110,13 +112,13 @@ class HierarchicalBayesianModel(BaseEstimator, RegressorMixin):
     def predict(self, X: np.ndarray, group_id: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
         Generate probabilistic predictions.
-        
+
         Args:
             X: Input features
-            group_id: The battery ID to predict for. 
+            group_id: The battery ID to predict for.
                       If seen during training, uses that alpha.
                       If new (OOD), uses population mu_alpha.
-        
+
         Returns:
             mean_pred: Average prediction
             hdi_low: 2.5% percentile

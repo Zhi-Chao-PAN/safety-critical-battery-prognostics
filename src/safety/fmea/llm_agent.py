@@ -42,7 +42,7 @@ class AnomalyTrigger:
 class FMEAAgent:
     """
     LLM-powered FMEA diagnostic agent.
-    
+
     Monitors physics feature tensors and macro capacity signals.
     When anomalies breach configurable thresholds, constructs a structured
     JSON payload and queries an LLM API for ISO 26262 failure analysis.
@@ -62,7 +62,7 @@ class FMEAAgent:
         self.alert_history: list[FMEARecord] = []
 
         self.system_prompt = """You are an ISO 26262 certified battery safety engineer.
-You will receive JSON telemetry data from a Battery Management System (BMS) 
+You will receive JSON telemetry data from a Battery Management System (BMS)\x20
 physics engine monitoring lithium-ion cell degradation.
 
 Your task is to analyze the anomaly and return a STRICT JSON response with exactly these fields:
@@ -87,7 +87,7 @@ Be extremely precise. Use electrochemistry terminology. Do NOT add any text outs
                          predicted_capacity: float) -> AnomalyTrigger | None:
         """
         Checks if physics features or macro signals breach safety thresholds.
-        
+
         Returns AnomalyTrigger if anomaly detected, None otherwise.
         """
         dc_dt = capacity_current - capacity_previous

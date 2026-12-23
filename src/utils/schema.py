@@ -18,22 +18,22 @@ SCHEMA_PATH = Path("configs/schema.yaml")
 def load_schema(schema_path: Path = SCHEMA_PATH) -> dict[str, Any]:
     """
     Load the project schema configuration from YAML file.
-    
+
     The schema defines:
         - Dataset path
         - Target variable
         - Feature lists (numeric, categorical)
         - Modeling configurations (standardization, Bayesian priors)
-    
+
     Args:
         schema_path: Path to the schema YAML file. Defaults to 'configs/schema.yaml'.
-        
+
     Returns:
         Dictionary containing the parsed schema configuration.
-        
+
     Raises:
         FileNotFoundError: If the schema file does not exist.
-        
+
     Example:
         >>> schema = load_schema()
         >>> schema["target"]["name"]

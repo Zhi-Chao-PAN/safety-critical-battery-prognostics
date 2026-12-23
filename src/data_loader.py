@@ -18,13 +18,13 @@ class BatteryDataLoader:
     def load_data(self, battery_ids: list[str] = ['B0005', 'B0006', 'B0007', 'B0018']) -> pd.DataFrame:
         """
         Load and process battery data.
-        
+
         Args:
             battery_ids: List of battery IDs to load
-            
+
         Returns:
             DataFrame with processed features
-            
+
         Raises:
             FileNotFoundError: If any requested data file is missing.
         """

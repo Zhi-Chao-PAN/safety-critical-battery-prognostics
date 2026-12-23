@@ -44,8 +44,6 @@ def plot_safety_comparison(
                 alpha=0.25,
                 label='Bayesian 95% HDI (Safety Buffer)'
             )
-            # Plot mean for reference?
-            # ax.plot(cycles, (bayes_metrics['hdi_low'] + bayes_metrics['hdi_high'])/2, color='#2ca02c', linewidth=1, alpha=0.5)
 
     # 3. LSTM Point Estimate
     ax.plot(cycles, lstm_preds, color='#d62728', linestyle='--', linewidth=2, label='LSTM (Point Estimate)')

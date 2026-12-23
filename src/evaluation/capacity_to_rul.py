@@ -13,7 +13,7 @@ Algorithm:
     1. Find the first index k where C_pred[k] < T
     2. Linearly interpolate between C_pred[k-1] and C_pred[k] for sub-cycle precision
     3. RUL_pred = interpolated_crossing_index (relative to prediction start)
-    
+
     If the trajectory never crosses the threshold within the prediction window,
     RUL_pred = prediction_length (right-censored, lower bound estimate).
 """
@@ -92,13 +92,13 @@ def find_eol_crossing(
     Find the fractional index where a capacity trajectory crosses the EOL threshold.
 
     Uses linear interpolation between adjacent points for sub-cycle precision.
-    
+
     Args:
         capacity_trajectory: 1D array of predicted capacity values (Ah).
         eol_threshold: End-of-Life capacity threshold (Ah).
-    
+
     Returns:
-        (crossing_index, did_cross): 
+        (crossing_index, did_cross):
             - crossing_index: Fractional index at which capacity drops below threshold.
             - did_cross: True if the trajectory actually crossed the threshold.
     """
@@ -141,12 +141,12 @@ def capacity_trajectory_to_rul(
 ) -> tuple[float, float, bool]:
     """
     Convert a predicted capacity trajectory into a RUL estimate.
-    
+
     Args:
         predicted_trajectory: 1D array of future capacity predictions (Ah).
         current_cycle: The cycle number at which the prediction starts.
         eol_threshold: End-of-Life capacity threshold (Ah).
-    
+
     Returns:
         (predicted_rul, predicted_eol_cycle, crossed):
             - predicted_rul: Estimated remaining cycles until EOL.
@@ -210,12 +210,12 @@ def evaluate_chronos_rul(
 ) -> dict[str, float]:
     """
     Full RUL evaluation pipeline for a single battery's Chronos predictions.
-    
+
     Takes the ground truth series + Chronos predictions and computes:
     - Predicted RUL (from capacity trajectory crossing)
     - Actual RUL (from ground truth crossing)
     - RUL RMSE contribution
-    
+
     Args:
         capacity_series: Full ground truth capacity array for this battery.
         context_length: Number of cycles used as context (prediction starts after this).
@@ -224,7 +224,7 @@ def evaluate_chronos_rul(
         predicted_upper: Upper bound of 95% CI.
         battery_id: Battery identifier string.
         eol_threshold: EOL threshold in Ah.
-    
+
     Returns:
         Dictionary with RUL metrics.
     """
@@ -294,7 +294,7 @@ def evaluate_chronos_rul(
 def compute_rul_metrics(results: list[dict[str, float]]) -> dict[str, float]:
     """
     Aggregate per-battery RUL predictions into summary metrics.
-    
+
     Returns:
         Dictionary with RMSE, MAE, and per-battery breakdown.
     """

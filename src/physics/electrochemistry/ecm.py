@@ -10,7 +10,7 @@ import numpy as np
 class ECMModel:
     """
     Second-Order RC Equivalent Circuit Model.
-    
+
     Equations:
       V = OCV(SOC) - I*R_0 - V_RC1 - V_RC2
       dV_RCi/dt = -V_RCi / (R_i * C_i) + I / C_i
@@ -37,7 +37,7 @@ class ECMModel:
     def simulate_discharge(self, current: float, dt: float, duration: float) -> dict:
         """
         Simulate a constant current discharge.
-        
+
         Args:
            current: Discharge current (A)
            dt: Time step (s)

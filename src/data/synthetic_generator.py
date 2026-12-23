@@ -5,7 +5,6 @@ Includes physics-informed monotonicity penalty to ensure physically realistic ca
 """
 
 import logging
-from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -186,7 +185,7 @@ class SyntheticBatteryGenerator:
         latent_dim: int = 32,
         hidden_dim: int = 256,
         learning_rate: float = 1e-3,
-        device: Optional[str] = None,
+        device: str | None = None,
     ):
         self.sequence_length = sequence_length
         self.device = device or ('cuda' if torch.cuda.is_available() else 'cpu')
@@ -330,8 +329,8 @@ def generate_virtual_fleet(
     initial_capacity_range: tuple[float, float] = (1.8, 2.2),
     discharge_rate_range: tuple[float, float] = (0.5, 2.0),
     temperature_range: tuple[float, float] = (20.0, 45.0),
-    seed: Optional[int] = 42,
-    trained_model: Optional[SyntheticBatteryGenerator] = None,
+    seed: int | None = 42,
+    trained_model: SyntheticBatteryGenerator | None = None,
     generate_realistic: bool = True,
 ) -> pd.DataFrame:
     """

@@ -40,9 +40,9 @@ class PhysicalCorrector(nn.Module):
 class ChronosPINNHybridModel(BatteryModel):
     """
     Phase 5 SOTA Breaker: Chronos Zero-Shot Foundation + Physics-Informed Residual Corrector.
-    
-    Instead of vulnerable QLoRA fine-tuning, this freezes Chronos-T5 entirely to 
-    preserve its scale-invariant pre-trained robustness. It extracts the zero-shot 
+
+    Instead of vulnerable QLoRA fine-tuning, this freezes Chronos-T5 entirely to
+    preserve its scale-invariant pre-trained robustness. It extracts the zero-shot
     forecasts as priors, then trains a tiny Corrector MLP guided by physical constraints
     (Paris' Law / Empirical Degradation ODEs) to squash thermodynamic anomalies.
     """
@@ -96,7 +96,9 @@ class ChronosPINNHybridModel(BatteryModel):
         """
         Train the corrector using Chronos's historical predictions + true targets.
         """
-        logger.info(f"Training Corrector (Epochs={self.num_epochs}, lr={self.learning_rate}, lambda={self.physics_lambda})")
+        logger.info(
+            f"Training Corrector (Epochs={self.num_epochs}, lr={self.learning_rate}, lambda={self.physics_lambda})"
+        )
 
         # 1. Generate Chronos Priors on training set.
         # Since Chronos is auto-regressive zero-shot, we can simulate its prior on historical chunks.
@@ -116,15 +118,21 @@ class ChronosPINNHybridModel(BatteryModel):
         mean_prior, _, _ = self.chronos.predict(X)
 
         if len(mean_prior) == 0:
-             logger.warning("Chronos returned empty prior. Adjusting shapes.")
-             # Fallback dummy for shape alignment during tests
-             mean_prior = np.ones(self.prediction_length) * X[-1, 0] if X.ndim==2 else np.ones(self.prediction_length) * X[-1]
+            logger.warning("Chronos returned empty prior. Adjusting shapes.")
+            # Fallback dummy for shape alignment during tests
+            mean_prior = (
+                np.ones(self.prediction_length) * X[-1, 0] if X.ndim == 2 else np.ones(self.prediction_length) * X[-1]
+            )
 
         # Convert to tensors
         # Trim y_target to match prediction length
         target_len = min(len(y_target), len(mean_prior))
-        prior_t = torch.tensor(mean_prior[:target_len], dtype=torch.float32, device=self.device).unsqueeze(1).unsqueeze(0) # [1, L, 1]
-        target_t = torch.tensor(y_target[:target_len], dtype=torch.float32, device=self.device).unsqueeze(1).unsqueeze(0) # [1, L, 1]
+        prior_t = (
+            torch.tensor(mean_prior[:target_len], dtype=torch.float32, device=self.device).unsqueeze(1).unsqueeze(0)
+        )  # [1, L, 1]
+        target_t = (
+            torch.tensor(y_target[:target_len], dtype=torch.float32, device=self.device).unsqueeze(1).unsqueeze(0)
+        )  # [1, L, 1]
 
         self.corrector.train()
         for epoch in range(self.num_epochs):
@@ -148,7 +156,10 @@ class ChronosPINNHybridModel(BatteryModel):
             self.optimizer.step()
 
             if (epoch + 1) % 50 == 0:
-                logger.info(f"  Epoch [{epoch+1}/{self.num_epochs}] Total: {loss.item():.4f} | MSE: {mse_loss.item():.4f} | Phys: {phys_loss.item():.4f}")
+                logger.info(
+                    f"  Epoch [{epoch + 1}/{self.num_epochs}] Total: {loss.item():.4f} "
+                    f"| MSE: {mse_loss.item():.4f} | Phys: {phys_loss.item():.4f}"
+                )
 
         logger.info("Chronos-PINN Corrector training complete.")
         return self

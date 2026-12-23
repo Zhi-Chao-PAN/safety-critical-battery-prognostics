@@ -1,12 +1,13 @@
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 # Add project root to sys.path
-ROOT = Path(__file__).parent.parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).parents[2]))
 
+from src.safety.decision_engine import SafetyDecisionEngine, SafetyLevel
 from src.safety.fmea.analyzer import FailureMode, FMEAAnalyzer
 
 
@@ -58,10 +59,6 @@ if __name__ == "__main__":
 # ═══════════════════════════════════════════════════════════════════
 # F1/F2 Fail-Safe Tests: Safety Decision Engine NaN/Inf/Unknown Guards
 # ═══════════════════════════════════════════════════════════════════
-
-import math
-import numpy as np
-from src.safety.decision_engine import SafetyDecisionEngine, SafetyLevel
 
 
 class TestDecisionEngineFailSafe:
@@ -131,8 +128,8 @@ class TestDecisionEngineFailSafe:
         for d in decisions:
             # None uncertainty should never produce GREEN
             assert d.level != SafetyLevel.GREEN, (
-                f"FAIL-SAFE VIOLATION: Got GREEN with unknown uncertainty. "
-                f"Expected YELLOW or RED."
+                "FAIL-SAFE VIOLATION: Got GREEN with unknown uncertainty. "
+                "Expected YELLOW or RED."
             )
 
     def test_normal_inputs_return_green(self):

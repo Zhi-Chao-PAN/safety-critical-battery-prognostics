@@ -20,7 +20,7 @@ Hardware Alignment: Optimized for Intel Core Ultra 9 + RTX 4060
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 import numpy as np
 import torch
@@ -29,7 +29,7 @@ import torch.nn.functional as F
 
 from src.models.base import BatteryModel
 from src.physics.aging.degradation import PhysicsModel
-from src.physics.constraints import create_default_constraint_manager, ConstraintManager
+from src.physics.constraints import ConstraintManager, create_default_constraint_manager
 from src.training.mixed_precision import MixedPrecisionTrainer, get_optimal_mixed_precision_config
 
 logger = logging.getLogger(__name__)
@@ -41,7 +41,7 @@ class PINNNet(nn.Module):
     def __init__(self, input_dim: int, hidden_dim: int = 64, dropout: float = 0.2):
         super().__init__()
         self.dropout_rate = dropout
-        
+
         # Network architecture optimized for RTX 4060
         self.layers = nn.Sequential(
             nn.Linear(input_dim, hidden_dim),
@@ -54,10 +54,10 @@ class PINNNet(nn.Module):
             nn.GELU(),
             nn.Linear(hidden_dim // 2, 1),
         )
-        
+
         # Initialize weights for better convergence
         self._init_weights()
-    
+
     def _init_weights(self):
         """Xavier initialization for better convergence."""
         for layer in self.layers:
@@ -65,15 +65,15 @@ class PINNNet(nn.Module):
                 nn.init.xavier_uniform_(layer.weight)
                 if layer.bias is not None:
                     nn.init.zeros_(layer.bias)
-    
+
     def forward(self, x: torch.Tensor, mc_dropout: bool = False) -> torch.Tensor:
         """
         Forward pass with optional MC Dropout.
-        
+
         Args:
             x: Input tensor [batch_size, input_dim] or [mc_samples, batch_size, input_dim]
             mc_dropout: Whether to enable dropout during inference for uncertainty
-            
+
         Returns:
             Predictions tensor with same leading dimensions as input
         """
@@ -82,14 +82,14 @@ class PINNNet(nn.Module):
             self.train()
         else:
             self.eval()
-        
+
         return self.layers(x)
 
 
 class AdaptiveLossWeighter:
     """
     Dynamic adaptive loss weighting based on battery lifecycle stage.
-    
+
     Lifecycle stages (determined by normalized cycle position):
       - Early (0-30%): Low physics weight — abundant data, let NN learn
       - Mid (30-70%): Balanced — transition zone
@@ -118,11 +118,11 @@ class AdaptiveLossWeighter:
     ) -> tuple[np.ndarray, np.ndarray]:
         """
         Compute per-sample adaptive weights.
-        
+
         Args:
             cycles: Current cycle numbers (N,)
             max_cycle: Maximum observed cycle in training data
-            
+
         Returns:
             lambda_physics: Per-sample physics constraint weight (N,)
             lambda_mono: Per-sample monotonicity weight (N,)
@@ -149,13 +149,13 @@ class AdaptiveLossWeighter:
 class PINNModel(BatteryModel):
     """
     Physics-Informed model with GPU-optimized batch processing and plugin constraints.
-    
+
     Key Optimizations for RTX 4060:
     1. Batch-optimized MC Dropout: Eliminates 100x GPU-CPU sync loops
     2. PhysicsConstraint abstraction: Plugin architecture for extensibility
     3. Mixed Precision Training: 2x speedup on Tensor Cores
     4. Memory-efficient design: Maximizes VRAM utilization
-    
+
     Uncertainty is quantified using Monte Carlo (MC) Dropout with batch processing
     to estimate epistemic uncertainty without CPU-GPU synchronization overhead.
     """
@@ -183,7 +183,7 @@ class PINNModel(BatteryModel):
         mc_samples: int = 100,
         device: str = "cuda",
         use_mixed_precision: bool = True,
-        constraint_manager: Optional[ConstraintManager] = None,
+        constraint_manager: ConstraintManager | None = None,
     ):
         # Model parameters
         self.input_dim = input_dim
@@ -198,24 +198,24 @@ class PINNModel(BatteryModel):
         self.mc_samples = mc_samples
         self.device = torch.device(device if torch.cuda.is_available() else "cpu")
         self.use_mixed_precision = use_mixed_precision and torch.cuda.is_available()
-        
+
         # Model components
-        self.model: Optional[PINNNet] = None
+        self.model: PINNNet | None = None
         self.physics = PhysicsModel()
-        self._physics_params: Optional[Dict[str, float]] = None
+        self._physics_params: dict[str, float] | None = None
         self._max_cycle: float = 1.0
-        self._residual_range: Optional[Tuple[float, float]] = None  # (min, max) from training
-        
+        self._residual_range: tuple[float, float] | None = None  # (min, max) from training
+
         # Mixed precision configuration for RTX 4060
         self.mp_config = get_optimal_mixed_precision_config("RTX 4060")
-        self.mixed_precision_trainer: Optional[MixedPrecisionTrainer] = None
-        
+        self.mixed_precision_trainer: MixedPrecisionTrainer | None = None
+
         # Physics constraints system
         if constraint_manager is None:
             self.constraint_manager = create_default_constraint_manager(str(self.device))
         else:
             self.constraint_manager = constraint_manager.to(self.device)
-        
+
         # Adaptive weighter (backward compatibility)
         self.weighter = AdaptiveLossWeighter(
             lambda_physics_min=lambda_physics_min,
@@ -225,7 +225,7 @@ class PINNModel(BatteryModel):
             transition_sharpness=transition_sharpness,
             transition_center=transition_center,
         ) if adaptive_weighting else None
-        
+
         logger.info(f"PINNModel initialized: device={self.device}, "
                    f"mixed_precision={self.use_mixed_precision}, "
                    f"mc_samples={mc_samples}")
@@ -233,18 +233,18 @@ class PINNModel(BatteryModel):
     def fit(self, X: np.ndarray, y: np.ndarray, **kwargs: Any) -> "PINNModel":
         """
         Fits the PINN model using mixed precision training and plugin constraints.
-        
+
         The fitting process involves:
           1. Initial physics prior fitting (Empirical degradation)
           2. Joint optimization of neural network residuals with physics constraints
           3. Dynamic weight adjustment through constraint manager
           4. Mixed precision training for RTX 4060 optimization
-        
+
         Args:
             X (np.ndarray): Input features. X[:, 0] must be the cycle count.
             y (np.ndarray): Target capacity values.
             **kwargs: Additional training arguments (e.g., validation_data).
-            
+
         Returns:
             PINNModel: The fitted model instance.
         """
@@ -255,7 +255,7 @@ class PINNModel(BatteryModel):
         # WARNING: The physics model Q(n) = Q0 - a*sqrt(n) - b*n is designed for
         # capacity fade. If y contains RUL values (countdown to EOL), the fitted
         # parameters will have no physical meaning. (Expert #6 audit)
-        
+
         # Heuristic: detect if y looks like RUL (ends near 0, spans ~cycle range)
         y_min, y_max = float(np.min(y)), float(np.max(y))
         if y_min < 1.0 and y_max > 10.0 and abs(y_max - self._max_cycle) < self._max_cycle * 0.5:
@@ -266,7 +266,7 @@ class PINNModel(BatteryModel):
                 f"not RUL countdowns. Physics fit may produce meaningless parameters. "
                 f"Consider using target='capacity' for physics-informed training."
             )
-        
+
         try:
             self.physics.fit(cycles, y, battery_id="train")
             self._physics_params = self.physics.params.get("train")
@@ -294,11 +294,11 @@ class PINNModel(BatteryModel):
 
         # Step 4: Initialize neural network
         self.model = PINNNet(self.input_dim, self.hidden_dim, self.dropout).to(self.device)
-        
+
         # Step 5: Setup optimizer and mixed precision trainer
         optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.lr, weight_decay=1e-4)
         scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=self.epochs)
-        
+
         if self.use_mixed_precision:
             self.mixed_precision_trainer = MixedPrecisionTrainer(
                 model=self.model,
@@ -310,13 +310,13 @@ class PINNModel(BatteryModel):
                 growth_interval=self.mp_config["growth_interval"]
             )
             logger.info("Mixed precision training enabled for RTX 4060 optimization")
-        
+
         # Step 6: Prepare constraint inputs
         constraint_inputs = {
             "cycles": cycles_t.unsqueeze(1) if cycles_t.dim() == 1 else cycles_t,
             "features": X_t
         }
-        
+
         if self._physics_params:
             physics_t = torch.tensor(physics_pred, dtype=torch.float32).unsqueeze(1).to(self.device)
             constraint_inputs["physics_baseline"] = physics_t
@@ -325,10 +325,10 @@ class PINNModel(BatteryModel):
 
         # Step 7: Training loop with mixed precision
         best_loss, wait = float("inf"), 0
-        
+
         for epoch in range(self.epochs):
             self.model.train()
-            
+
             # Forward pass and loss computation
             if self.use_mixed_precision and self.mixed_precision_trainer is not None:
                 # Mixed precision training step
@@ -341,7 +341,7 @@ class PINNModel(BatteryModel):
                     cycles=cycles_t,
                     max_cycle=self._max_cycle
                 )
-                
+
                 # Check for NaN detection
                 if loss_dict.get("nan_detected", False):
                     logger.warning(f"Epoch {epoch+1}: NaN detected, skipping weight update")
@@ -349,13 +349,13 @@ class PINNModel(BatteryModel):
             else:
                 # Standard training (fallback)
                 optimizer.zero_grad()
-                
+
                 # Forward pass
                 nn_residuals = self.model(X_t)
-                
+
                 # Data loss (NN learns residuals → target is residual)
                 data_loss = F.mse_loss(nn_residuals, y_t)
-                
+
                 # ────────────────────────────────────────────────
                 # CRITICAL: Apply constraints on TOTAL CAPACITY,
                 # not on raw NN residuals. Otherwise monotonicity
@@ -363,33 +363,33 @@ class PINNModel(BatteryModel):
                 # instead of capacity rebounds (physics violation).
                 # ────────────────────────────────────────────────
                 total_predictions = nn_residuals + physics_t
-                
+
                 # Pass nn_residuals for SPMResidualConstraint (Expert #6 fix)
                 constraint_inputs["nn_residuals"] = nn_residuals
-                
+
                 # Constraint losses (on total capacity predictions)
                 constraint_loss, constraint_breakdown = self.constraint_manager.compute_total_loss(
                     total_predictions, constraint_inputs, cycles_t, self._max_cycle
                 )
-                
+
                 # Total loss
                 total_loss = data_loss + constraint_loss
-                
+
                 # Backward pass
                 total_loss.backward()
                 torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                 optimizer.step()
-                
+
                 loss_dict = {
                     "data_loss": data_loss.item(),
                     "constraint_loss": constraint_loss.item(),
                     "total_loss": total_loss.item(),
                     **constraint_breakdown
                 }
-            
+
             # Learning rate scheduling
             scheduler.step()
-            
+
             # Early stopping
             current_loss = loss_dict["total_loss"]
             if current_loss < best_loss:
@@ -399,14 +399,14 @@ class PINNModel(BatteryModel):
                 if wait >= self.patience:
                     logger.info(f"PINN early stop at epoch {epoch + 1}")
                     break
-            
+
             # Logging
             if (epoch + 1) % 10 == 0:
                 logger.info(f"Epoch {epoch+1}/{self.epochs}: "
                           f"Loss={current_loss:.6f}, "
                           f"Data={loss_dict['data_loss']:.6f}, "
                           f"Constraint={loss_dict['constraint_loss']:.6f}")
-        
+
         # Record residual range for inference-time clamping (defensive engineering)
         self.model.eval()
         with torch.no_grad():
@@ -416,21 +416,21 @@ class PINNModel(BatteryModel):
             self._residual_range = (r_min - r_margin, r_max + r_margin)
             logger.info(f"Residual range recorded: [{r_min:.4f}, {r_max:.4f}], "
                        f"clamped to [{self._residual_range[0]:.4f}, {self._residual_range[1]:.4f}]")
-        
+
         logger.info(f"Training completed: best_loss={best_loss:.6f}")
         return self
 
     def predict(self, X: np.ndarray, **kwargs: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
         Batch-optimized prediction with MC Dropout uncertainty quantification.
-        
+
         Key Optimization: Eliminates 100x GPU-CPU synchronization loops by using
         tensor expansion for batch MC sampling.
-        
+
         Args:
             X: Input features array [n_samples, n_features]
             **kwargs: Additional prediction arguments
-            
+
         Returns:
             mean: Mean predictions
             lower: Lower bound of 95% confidence interval
@@ -438,97 +438,96 @@ class PINNModel(BatteryModel):
         """
         if self.model is None:
             raise RuntimeError("Model not fitted. Call fit() first.")
-        
+
         cycles = X[:, 0] if X.ndim > 1 else X
-        
+
         # Convert to tensor and move to device
         X_t = torch.tensor(X, dtype=torch.float32).to(self.device)
-        batch_size = X_t.shape[0]
-        
+
         # Physics baseline
         if self._physics_params:
             physics_pred = self.physics.predict(cycles, "train")
         else:
             physics_pred = np.zeros(len(X))
-        
+
         # Batch-optimized MC Dropout sampling
         # Old approach: 100 loops with GPU->CPU sync
         # New approach: Single batch operation with tensor expansion
         self.model.train()  # Enable dropout for MC sampling
-        
+
         with torch.no_grad():
             # Expand input for MC sampling: [batch_size, features] -> [mc_samples, batch_size, features]
             X_expanded = X_t.unsqueeze(0).expand(self.mc_samples, -1, -1)
-            
+
             # Single forward pass for all MC samples
             nn_preds = self.model(X_expanded, mc_dropout=True)  # [mc_samples, batch_size, 1]
-            
+
             # Move to CPU once (single synchronization)
             nn_preds_np = nn_preds.cpu().numpy().squeeze(-1)  # [mc_samples, batch_size]
-        
+
         self.model.eval()
-        
+
         # Clamp NN residuals to training range (prevents OOD explosions)
         if self._residual_range is not None:
             r_lo, r_hi = self._residual_range
             nn_preds_np = np.clip(nn_preds_np, r_lo, r_hi)
             logger.debug(f"Residuals clamped to [{r_lo:.4f}, {r_hi:.4f}]")
-        
+
         # Combine with physics baseline
         total_preds = nn_preds_np + physics_pred[np.newaxis, :]  # [mc_samples, batch_size]
-        
+
         # Compute statistics
         mean = total_preds.mean(axis=0)  # [batch_size]
         std = total_preds.std(axis=0)    # [batch_size]
-        
+
         # 95% confidence interval
         lower = mean - 1.96 * std
         upper = mean + 1.96 * std
-        
+
         logger.debug(f"MC Dropout completed: {self.mc_samples} samples, "
                     f"mean={mean.mean():.4f}±{std.mean():.4f}")
-        
+
         return mean, lower, upper
-    
-    def predict_single(self, X: np.ndarray, mc_samples: Optional[int] = None) -> Dict[str, np.ndarray]:
+
+    def predict_single(self, X: np.ndarray, mc_samples: int | None = None) -> dict[str, np.ndarray]:
         """
         Enhanced prediction with detailed uncertainty quantification.
-        
+
         Args:
             X: Input features
             mc_samples: Override default MC samples
-            
+
         Returns:
             Dictionary with mean, std, confidence intervals, and full samples
         """
         samples = mc_samples or self.mc_samples
-        
+
         # Convert to tensor
         X_t = torch.tensor(X, dtype=torch.float32).to(self.device)
-        
+
         # Expand for MC sampling
         X_expanded = X_t.unsqueeze(0).expand(samples, -1, -1)
-        
+
         # MC Dropout sampling
         self.model.train()
         with torch.no_grad():
             nn_samples = self.model(X_expanded, mc_dropout=True).cpu().numpy().squeeze(-1)
         self.model.eval()
-        
+
         # Physics baseline
         cycles = X[:, 0] if X.ndim > 1 else X
         if self._physics_params:
             physics_pred = self.physics.predict(cycles, "train")
         else:
             physics_pred = np.zeros(len(X))
-        
+
         # Combine
         total_samples = nn_samples + physics_pred[np.newaxis, :]
-        
+
         # Compute statistics
         mean = total_samples.mean(axis=0)
         std = total_samples.std(axis=0)
-        
+
         return {
             "mean": mean,
             "std": std,
@@ -542,7 +541,7 @@ class PINNModel(BatteryModel):
     def save(self, path: str | Path) -> None:
         """Save model state with constraints and mixed precision scaler."""
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        
+
         state_dict = {
             "model_state": self.model.state_dict() if self.model else None,
             "physics_params": self._physics_params,
@@ -550,38 +549,38 @@ class PINNModel(BatteryModel):
             "params": self.get_params(),
             "constraint_manager": self.constraint_manager,
         }
-        
+
         if self.mixed_precision_trainer is not None:
             state_dict["mp_trainer_state"] = self.mixed_precision_trainer.state_dict()
-        
+
         torch.save(state_dict, path)
         logger.info(f"Model saved to {path}")
 
     def load(self, path: str | Path) -> "PINNModel":
         """Load model state with constraints and mixed precision scaler."""
         state_dict = torch.load(path, map_location=self.device, weights_only=False)
-        
+
         # Load basic parameters
         self._physics_params = state_dict.get("physics_params")
         self._max_cycle = state_dict.get("max_cycle", 1.0)
-        
+
         if self._physics_params:
             self.physics.params["train"] = self._physics_params
-        
+
         # Load constraint manager
         if "constraint_manager" in state_dict:
             self.constraint_manager = state_dict["constraint_manager"].to(self.device)
-        
+
         # Initialize model
         self.model = PINNNet(self.input_dim, self.hidden_dim, self.dropout).to(self.device)
-        
+
         if state_dict.get("model_state"):
             self.model.load_state_dict(state_dict["model_state"])
-        
+
         # Load mixed precision trainer state
         if "mp_trainer_state" in state_dict and self.mixed_precision_trainer is not None:
             self.mixed_precision_trainer.load_state_dict(state_dict["mp_trainer_state"])
-        
+
         logger.info(f"Model loaded from {path}")
         return self
 
@@ -602,13 +601,13 @@ class PINNModel(BatteryModel):
             "device": str(self.device),
             "use_mixed_precision": self.use_mixed_precision,
         }
-    
+
     def add_constraint(self, constraint) -> "PINNModel":
         """Add a physics constraint to the model."""
         self.constraint_manager.add_constraint(constraint)
         return self
-    
-    def get_constraint_stats(self) -> Dict[str, Any]:
+
+    def get_constraint_stats(self) -> dict[str, Any]:
         """Get statistics about constraint violations."""
         return {
             "num_constraints": len(self.constraint_manager.constraints),

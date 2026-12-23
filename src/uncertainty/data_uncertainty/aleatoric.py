@@ -22,7 +22,7 @@ class DataUncertaintyEstimator:
 
     def estimate_capacity_noise(self, v_std: float, i_std: float, dt: float) -> float:
         """
-        Propagation of uncertainty from raw sensors sequentially 
+        Propagation of uncertainty from raw sensors sequentially
         into Capacity (Ah) via Coulomb counting integration.
         Variance(Q) = sum(Variance(I * dt))
         """

@@ -2,7 +2,7 @@
 CALCE High-Frequency Micro Parser (Phase 5.1)
 
 Handles the chaotic formatting of raw CALCE CS2 datasets (.txt / .xlsx).
-Strictly solves the "Variable-Length Sequence Alignment" trap via 1D Spline Interpolation, 
+Strictly solves the "Variable-Length Sequence Alignment" trap via 1D Spline Interpolation,
 ensuring every cycle operates on perfectly aligned `[Batch, Micro_Steps]` PyTorch tensors.
 
 Defensive Engineering:
@@ -63,12 +63,12 @@ class CalceMicroParser:
 
     def slice_cycles_and_align(self, filepath: str) -> dict:
         """
-        The Core Engine: Slices chaotic continuous streams into exact chunks 
+        The Core Engine: Slices chaotic continuous streams into exact chunks
         and forcefully aligns time steps using 1D interpolation.
-        
+
         Returns:
             dict containing PyTorch tensors:
-            - "i_app_micro": [num_cycles, micro_steps] 
+            - "i_app_micro": [num_cycles, micro_steps]
             - "v_micro": [num_cycles, micro_steps]
             - "cycle_durations": [num_cycles] (Original real duration in seconds)
         """
@@ -82,7 +82,8 @@ class CalceMicroParser:
         time_arr = self._extract_column(df, ['test_time', 'time'])
         current_arr = self._extract_column(df, ['current', 'i(a)'])
         voltage_arr = self._extract_column(df, ['voltage', 'v(v)'])
-        step_index = self._extract_column(df, ['step_index', 'step'])
+        # Require the existing step column even though slicing below uses current.
+        self._extract_column(df, ['step_index', 'step'])
 
         logger.info(f"Extracted {len(time_arr)} continuous samples.")
 
@@ -92,7 +93,6 @@ class CalceMicroParser:
 
         # 2. Cycle Slicing (Microscopic View - Focusing on Discharge steps)
         # Assuming discharge steps are where Current < 0 (General convention, though datasets vary).
-        # We also use step_index changes to isolate distinct discharge chunks.
 
         # Identify contiguous blocks where current is discharging
         discharge_mask = current_arr < -0.01  # Small tolerance
@@ -102,8 +102,10 @@ class CalceMicroParser:
         starts = np.where(edges == 1)[0] + 1
         stops = np.where(edges == -1)[0] + 1
 
-        if discharge_mask[0]: starts = np.insert(starts, 0, 0)
-        if discharge_mask[-1]: stops = np.append(stops, len(discharge_mask))
+        if discharge_mask[0]:
+            starts = np.insert(starts, 0, 0)
+        if discharge_mask[-1]:
+            stops = np.append(stops, len(discharge_mask))
 
         if len(starts) == 0:
             logger.warning("No discharge cycles found in file!")

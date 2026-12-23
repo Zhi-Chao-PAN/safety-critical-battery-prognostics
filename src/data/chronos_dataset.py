@@ -62,7 +62,8 @@ class ChronosFineTuningDataset(Dataset):
             if n_points < self.window_size:
                 logger.warning(
                     f"Battery {bat_id} has only {n_points} cycles, which is shorter "
-                    f"than the required window size of {self.window_size} (ctx {self.context_length} + pred {self.prediction_length}). "
+                    f"than the required window size of {self.window_size} "
+                    f"(ctx {self.context_length} + pred {self.prediction_length}). "
                     f"Skipping this battery."
                 )
                 continue
@@ -110,11 +111,11 @@ def get_chronos_dataloaders(
 ) -> tuple[DataLoader, DataLoader]:
     """
     Factory function to create train and validation PyTorch DataLoaders.
-    
-    The returned dataloaders yield dictionary batches with 'past_values' 
+
+    The returned dataloaders yield dictionary batches with 'past_values'
     and 'future_values'. Since Chronos uses a pseudo-quantization tokenizer,
     the actual string-to-token or float-to-token mapping should happen
-    either in a custom collate_fn inside the fine-tuning script, or 
+    either in a custom collate_fn inside the fine-tuning script, or
     directly within the training step leveraging `ChronosPipeline.tokenizer`.
     """
     train_dataset = ChronosFineTuningDataset(

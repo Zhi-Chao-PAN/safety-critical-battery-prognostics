@@ -21,13 +21,13 @@ class TestOODDetection:
         X_id = np.random.randn(10, 5)
         levels_id = det.detect(X_id)
         # Most should be ID
-        id_count = sum(1 for l in levels_id if l == OODLevel.IN_DISTRIBUTION)
+        id_count = sum(1 for level in levels_id if level == OODLevel.IN_DISTRIBUTION)
         assert id_count >= 5
 
         # Out-of-distribution (shifted)
         X_ood = np.random.randn(10, 5) + 10.0
         levels_ood = det.detect(X_ood)
-        ood_count = sum(1 for l in levels_ood if l == OODLevel.OUT_OF_DISTRIBUTION)
+        ood_count = sum(1 for level in levels_ood if level == OODLevel.OUT_OF_DISTRIBUTION)
         assert ood_count >= 5
 
     def test_epistemic_surge_detector(self):
@@ -40,12 +40,12 @@ class TestOODDetection:
         # Normal uncertainty
         normal_stds = np.array([0.2, 0.3, 0.25])
         levels = det.detect(normal_stds)
-        assert all(l == OODLevel.IN_DISTRIBUTION for l in levels)
+        assert all(level == OODLevel.IN_DISTRIBUTION for level in levels)
 
         # Spiked uncertainty
         spike_stds = np.array([5.0, 10.0, 20.0])
         levels_spike = det.detect(spike_stds)
-        ood_count = sum(1 for l in levels_spike if l == OODLevel.OUT_OF_DISTRIBUTION)
+        ood_count = sum(1 for level in levels_spike if level == OODLevel.OUT_OF_DISTRIBUTION)
         assert ood_count >= 2
 
     def test_combined_ood_detector(self):

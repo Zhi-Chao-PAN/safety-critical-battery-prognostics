@@ -114,7 +114,9 @@ class TrainingPipeline:
                 best_rmse = val_rmse
                 best_model = m
 
-            logger.info(f"  Fold {test_id}: RMSE={metrics['RMSE']:.4f}, CRPS={metrics['CRPS']:.4f}, val_RMSE={val_rmse:.4f}")
+            logger.info(
+                f"  Fold {test_id}: RMSE={metrics['RMSE']:.4f}, CRPS={metrics['CRPS']:.4f}, val_RMSE={val_rmse:.4f}"
+            )
 
         # Save best model
         if best_model is not None:

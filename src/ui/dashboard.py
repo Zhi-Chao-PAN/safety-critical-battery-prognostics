@@ -7,8 +7,7 @@ Usage: streamlit run src/ui/dashboard.py
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).parent.parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT := Path(__file__).parents[2]))
 
 import numpy as np
 import pandas as pd

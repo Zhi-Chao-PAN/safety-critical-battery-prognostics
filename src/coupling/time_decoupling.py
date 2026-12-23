@@ -3,10 +3,10 @@ Micro-Macro Time-Scale Decoupling Architecture
 
 Resolves the "Time-Scale Black Hole" in Battery PINNs.
 - Micro-scale (Seconds/Minutes): Runs SPM/ECM to resolve fast PDE/ODE dynamics inside a SINGLE cycle.
-- Macro-scale (Days/Months): Pools intra-cycle states into macro \"Physics Features\" (e.g., max stress, 
+- Macro-scale (Days/Months): Pools intra-cycle states into macro \"Physics Features\" (e.g., max stress,
   concentration gradients) to feed into the cycle-to-cycle RUL forecasting network (Chronos/TCN).
 
-This cuts the Computational Graph (BPTT) between distinct cycles, strictly preventing 
+This cuts the Computational Graph (BPTT) between distinct cycles, strictly preventing
 memory explosion and gradient vanishing while preserving physics-informed bounds.
 """
 
@@ -28,13 +28,13 @@ class PhysicsFeatureExtractor(nn.Module):
                 dt_micro: float) -> torch.Tensor:
         """
         Executes the physics model over a SINGLE charge/discharge cycle to extract macro-features.
-        
+
         Args:
             i_app_cycle: Current profile for ONE cycle. Shape: [Batch, Micro_Steps]
             dt_micro: Time step in seconds (must strictly obey SPM CFL condition, e.g., < 200s).
-            
+
         Returns:
-            physics_features: Shape [Batch, Feature_Dim] representing the aging drivers 
+            physics_features: Shape [Batch, Feature_Dim] representing the aging drivers
                               (max concentration gradient, accumulated stress, etc.) for this exact cycle.
         """
         batch_size, micro_steps = i_app_cycle.shape

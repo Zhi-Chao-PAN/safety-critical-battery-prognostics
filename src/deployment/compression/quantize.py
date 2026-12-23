@@ -1,6 +1,6 @@
 """
 Model Compression & Quantization
-Provides Post-Training Quantization (PTQ) to INT8 via ONNX Runtime to 
+Provides Post-Training Quantization (PTQ) to INT8 via ONNX Runtime to
 meet the < 50MB and < 50ms Edge Deployment constraints.
 """
 

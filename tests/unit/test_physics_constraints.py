@@ -12,22 +12,20 @@ Covers:
 Hardware: Tested on CPU; CUDA paths validated via conditional.
 """
 
-import pytest
 import numpy as np
+import pytest
 import torch
 
+from src.models.pinn_model import AdaptiveLossWeighter
 from src.physics.constraints import (
-    PhysicsConstraint,
+    NAN_PENALTY_LOSS,
+    ConstraintManager,
     MonotonicityConstraint,
     SPMResidualConstraint,
-    VoltageConstraint,
     TemperatureConstraint,
-    ConstraintManager,
+    VoltageConstraint,
     create_default_constraint_manager,
-    NAN_PENALTY_LOSS,
 )
-from src.models.pinn_model import AdaptiveLossWeighter
-
 
 # ──────────────────────── Fixtures ──────────────────────────
 
@@ -112,7 +110,7 @@ class TestMonotonicityConstraint:
 
     def test_nan_input_returns_penalty_loss(self, monotonic_constraint):
         """NaN in predictions → validate() catches it, returns HIGH PENALTY (not zero).
-        
+
         F4 safety fix: NaN must not silently disable physics constraints.
         The constraint returns 100.0 penalty to force optimizer recovery.
         """
@@ -126,7 +124,7 @@ class TestMonotonicityConstraint:
 
     def test_inf_input_returns_penalty_loss(self, monotonic_constraint):
         """Inf in predictions → should return HIGH PENALTY (not zero).
-        
+
         F4 safety fix: Inf must not silently disable physics constraints.
         """
         predictions = torch.tensor([1.0, float('inf'), 0.8]).unsqueeze(1)
@@ -485,7 +483,7 @@ class TestExpert5BugFixes:
 
     def test_voltage_constraint_capacity_range_defaults(self):
         """VoltageConstraint defaults should be capacity-appropriate (0.0-2.5 Ah).
-        
+
         Expert #5 Bug: Old defaults v_min=2.5, v_max=4.2 (voltage ranges)
         applied to capacity predictions (~1.4-2.0 Ah) would always trigger
         under_voltage penalty, producing incorrect loss.
@@ -525,7 +523,7 @@ class TestExpert5BugFixes:
 
     def test_monotonicity_unsorted_batch_defense(self):
         """MonotonicityConstraint should sort by cycle when batch is unsorted.
-        
+
         Expert #5 Bug: Batch-dimension fallback assumed sorted batches.
         The fix adds argsort-by-cycle to handle random sampling.
         """

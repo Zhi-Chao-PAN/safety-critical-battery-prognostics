@@ -9,7 +9,6 @@ Implements cross-dataset zero-shot generalization evaluation:
 Author: AI Assistant
 """
 
-import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -30,7 +29,6 @@ from src.evaluation.target_adapter import (
 )
 from src.models.base import BatteryModel
 from src.uncertainty.scoring import compute_all_metrics
-from src.utils.metrics import calculate_picp
 
 logger = logging.getLogger(__name__)
 
@@ -356,7 +354,7 @@ class ZeroShotBenchmarkRunner:
         lines = []
         lines.append(f"# {title}\n")
         lines.append(f"**Generated:** {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-        lines.append(f"**Benchmark Version:** 1.0.0\n")
+        lines.append("**Benchmark Version:** 1.0.0\n")
         lines.append("---\n\n")
 
         # Executive Summary
@@ -423,7 +421,7 @@ class ZeroShotBenchmarkRunner:
 
         if len(same_ds) > 1 and len(cross_ds) > 1:
             t_stat, p_value = stats.ttest_ind(same_ds, cross_ds)
-            lines.append(f"### RMSE Comparison: In-Distribution vs. Zero-Shot\n")
+            lines.append("### RMSE Comparison: In-Distribution vs. Zero-Shot\n")
             lines.append(f"- In-Distribution RMSE (mean ± std): {same_ds.mean():.4f} ± {same_ds.std():.4f}\n")
             lines.append(f"- Zero-Shot RMSE (mean ± std): {cross_ds.mean():.4f} ± {cross_ds.std():.4f}\n")
             lines.append(f"- t-statistic: {t_stat:.4f}\n")
@@ -661,7 +659,7 @@ class ZeroShotBenchmarkRunner:
         pivot["combo"] = pivot["train_dataset"] + " → " + pivot["test_dataset"]
         colors = ["green" if row["train_dataset"] == row["test_dataset"] else "coral"
                   for _, row in pivot.iterrows()]
-        bars = ax.barh(pivot["combo"], pivot["picp"], color=colors)
+        ax.barh(pivot["combo"], pivot["picp"], color=colors)
         ax.axvline(x=0.95, color="black", linestyle="--", label="Target (95%)")
         ax.set_xlabel("PICP")
         ax.set_title("PICP by Dataset Combination\n(Black dashed line = 0.95 target)")

@@ -21,13 +21,13 @@ logger = logging.getLogger(__name__)
 class SplitConformalPredictor:
     """
     Split Conformal Prediction for regression.
-    
+
     Algorithm:
     1. Train model on training set.
     2. Compute nonconformity scores on calibration set: |y_true - y_pred|
     3. At inference, construct prediction interval using the (1-alpha) quantile
        of calibration scores.
-    
+
     Mathematical Guarantee:
         For any distribution, with probability >= 1-alpha:
         Y_new ∈ [f(X_new) - q, f(X_new) + q]
@@ -49,11 +49,11 @@ class SplitConformalPredictor:
     def calibrate(self, y_true: np.ndarray, y_pred: np.ndarray) -> float:
         """
         Calibrate the conformal predictor on a held-out calibration set.
-        
+
         Args:
             y_true: Ground truth values. Shape: [n_calibration]
             y_pred: Model predictions. Shape: [n_calibration]
-            
+
         Returns:
             q_hat: The conformal quantile threshold.
         """
@@ -77,10 +77,10 @@ class SplitConformalPredictor:
     def predict(self, y_pred: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
         Construct prediction intervals.
-        
+
         Args:
             y_pred: Point predictions from the model. Shape: [n_test]
-            
+
         Returns:
             (lower_bounds, upper_bounds): Both shape [n_test]
         """
@@ -98,7 +98,7 @@ class SplitConformalPredictor:
     def evaluate_coverage(self, y_true: np.ndarray, y_pred: np.ndarray) -> dict:
         """
         Evaluate the empirical coverage on a test set.
-        
+
         Returns:
             Dictionary with coverage metrics.
         """
@@ -125,7 +125,7 @@ class SplitConformalPredictor:
 class QuantileRegressionLoss(torch.nn.Module):
     """
     Pinball loss for training quantile regression models.
-    
+
     Can be used to train separate lower/upper quantile heads
     for conformalized quantile regression (CQR), which gives
     adaptively-sized intervals.
@@ -150,7 +150,7 @@ class ConformizedQuantileRegression:
     """
     CQR: Combines quantile regression with conformal calibration
     for adaptive-width, guaranteed-coverage intervals.
-    
+
     Unlike vanilla split conformal (fixed-width intervals),
     CQR produces narrower intervals where the model is confident
     and wider intervals where it is uncertain.
@@ -167,7 +167,7 @@ class ConformizedQuantileRegression:
                   y_pred_upper: np.ndarray) -> float:
         """
         Calibrate using quantile regression outputs on calibration set.
-        
+
         Args:
             y_true: Ground truth. Shape [n_cal]
             y_pred_lower: Lower quantile predictions. Shape [n_cal]

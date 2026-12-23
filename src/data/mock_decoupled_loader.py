@@ -5,7 +5,7 @@ Generates synthetic decoupled datasets:
 1. Macro-level attributes for the cycle (e.g., target capacity)
 2. Micro-level sequences (high-frequency I_app_cycle over time)
 
-Used strictly for validating the VRAM stability of the PyTorch Computational Graph 
+Used strictly for validating the VRAM stability of the PyTorch Computational Graph
 before building the massive engineering pipeline for CALCE raw .txt parsing.
 """
 

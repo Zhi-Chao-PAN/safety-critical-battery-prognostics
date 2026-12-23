@@ -1,6 +1,6 @@
 """
 Electro-Thermal Coupling Module
-Links internal resistance (R) changes from ECM with heat generation (Q) 
+Links internal resistance (R) changes from ECM with heat generation (Q)
 and Arrhenius temperature dependence for true multi-physics simulation.
 """
 

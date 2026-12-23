@@ -3,15 +3,17 @@ import sys
 from pathlib import Path
 
 
-def setup_logger(name: str = "BatteryPrognostics", log_file: str = "project.log", level: int = logging.INFO) -> logging.Logger:
+def setup_logger(
+    name: str = "BatteryPrognostics", log_file: str = "project.log", level: int = logging.INFO
+) -> logging.Logger:
     """
     Configure and return a structured logger.
-    
+
     Args:
         name: Name of the logger
         log_file: Path to the log file
         level: Logging level (default: logging.INFO)
-    
+
     Returns:
         Configured logger instance
     """

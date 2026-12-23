@@ -82,7 +82,9 @@ class FeatureExtractor:
             plateau_mask = np.abs(v - v_mean) < 0.05 * v_mean
             if plateau_mask.any() and len(time) == len(v):
                 plateau_times = time[plateau_mask]
-                feats["plateau_duration"] = float(plateau_times[-1] - plateau_times[0]) if len(plateau_times) > 1 else 0.0
+                feats["plateau_duration"] = (
+                    float(plateau_times[-1] - plateau_times[0]) if len(plateau_times) > 1 else 0.0
+                )
             else:
                 feats["plateau_duration"] = 0.0
 

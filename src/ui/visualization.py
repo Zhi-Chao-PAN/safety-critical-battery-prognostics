@@ -200,7 +200,7 @@ def plot_ablation_summary(
     ).reset_index().sort_values("mean")
 
     fig, ax = plt.subplots(figsize=(10, 5))
-    bars = ax.barh(summary["model"], summary["mean"], xerr=summary["std"],
+    ax.barh(summary["model"], summary["mean"], xerr=summary["std"],
                     capsize=4, color="#0072B2", alpha=0.8)
     ax.set_xlabel(metric)
     ax.grid(True, axis="x", alpha=0.3)

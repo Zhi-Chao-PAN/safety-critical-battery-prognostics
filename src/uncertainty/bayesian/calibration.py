@@ -79,9 +79,6 @@ class IsotonicRecalibrator:
 
         sigma = np.maximum(sigma, 1e-6)
         alpha = 1 - target_coverage
-        # Find recalibrated z-score
-        raw_lower_q = np.full(len(mu), alpha / 2)
-        raw_upper_q = np.full(len(mu), 1 - alpha / 2)
 
         # Apply inverse isotonic mapping (approximate)
         # Use wider intervals to compensate for miscalibration

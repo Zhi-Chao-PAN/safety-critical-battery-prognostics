@@ -25,13 +25,13 @@ def load_config(config_path: str = "experiments/baseline.yaml") -> dict[str, Any
 def create_sequences(df, seq_length: int, features: list[str], target: str) -> tuple[np.ndarray, np.ndarray]:
     """
     Create sequences for LSTM using vectorized numpy striding.
-    
+
     Args:
         df: Input DataFrame
         seq_length: Length of sequences
         features: List of feature column names
         target: Target column name
-        
+
     Returns:
         X: Sequence data (N, seq_length, num_features)
         y: Target data (N, 1)
