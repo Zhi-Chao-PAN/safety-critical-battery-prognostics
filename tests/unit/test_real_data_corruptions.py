@@ -3,10 +3,19 @@ import pytest
 
 from src.evaluation import real_data_validation
 from src.evaluation.real_data_validation import (
+    InvalidCapacityPredictionError,
     apply_capacity_corruption,
     build_condition_signals,
     evaluate_models_on_signals,
 )
+
+
+class FixedModel:
+    def __init__(self, prediction):
+        self.prediction = prediction
+
+    def predict(self, X, **kwargs):
+        return self.prediction
 
 
 @pytest.mark.parametrize("corruption", ["gaussian", "bias_drift", "impulse_spikes", "missing_segments"])
@@ -38,13 +47,6 @@ def test_build_condition_signals_can_include_clean_and_custom_label():
 
 
 def test_evaluate_models_on_signals_respects_named_conditions():
-    class FakeModel:
-        def __init__(self, prediction):
-            self.prediction = np.asarray(prediction, dtype=np.float64)
-
-        def predict(self, X, **kwargs):
-            return self.prediction.copy(), self.prediction.copy(), self.prediction.copy()
-
     cycles = np.arange(1.0, 7.0)
     capacity = np.array([2.0, 1.92, 1.85, 1.78, 1.70, 1.62])
     signals = {
@@ -53,7 +55,7 @@ def test_evaluate_models_on_signals_respects_named_conditions():
     }
 
     result = evaluate_models_on_signals(
-        models={"pinn": FakeModel(capacity), "lstm": FakeModel(capacity)},
+        models={"pinn": FixedModel(capacity), "lstm": FixedModel(capacity)},
         cell_id="CELL_X",
         cycles=cycles,
         capacity=capacity,
@@ -64,6 +66,34 @@ def test_evaluate_models_on_signals_respects_named_conditions():
     assert np.allclose(result.noisy_capacity, signals["bias_drift"])
     assert set(result.evaluations["pinn"]) == {"bias_drift", "missing_segments"}
     assert result.evaluations["lstm"]["missing_segments"].violation_rate == 0.0
+
+
+@pytest.mark.parametrize("invalid", [np.nan, np.inf, -np.inf])
+def test_invalid_mean_cannot_score_as_a_flat_trajectory(invalid):
+    truth = np.full(3, 2.0)
+    with pytest.raises(InvalidCapacityPredictionError) as exc:
+        evaluate_models_on_signals(
+            {"stub": FixedModel([2.0, invalid, 1.0])}, "SYNTH", np.arange(3), truth, {"clean": truth}
+        )
+    for detail in ("cell=SYNTH", "model=stub", "condition=clean", "non-finite", "index 1"):
+        assert detail in str(exc.value)
+
+
+@pytest.mark.parametrize("mean", [2.0, [], (), [[2.0], []], [[2.0], [2.0], [2.0]], [2.0] * 4, ["bad"] * 3])
+def test_rejects_unscorable_mean_trajectory(mean):
+    truth = np.full(3, 2.0)
+    with pytest.raises(InvalidCapacityPredictionError):
+        evaluate_models_on_signals({"stub": FixedModel(mean)}, "SYNTH", np.arange(3), truth, {"clean": truth})
+
+
+@pytest.mark.parametrize("mean", [[2.0, 2.0, 1.0], [2, 1]])
+def test_scores_finite_full_and_windowed_means(mean):
+    truth = np.full(3, 2.0)
+    result = evaluate_models_on_signals({"stub": FixedModel(mean)}, "SYNTH", np.arange(3), truth, {"clean": truth})
+    metrics = result.evaluations["stub"]["clean"]
+    np.testing.assert_allclose(metrics.predictions, [2.0, 2.0, 1.85])
+    assert metrics.rmse == pytest.approx(0.15 / np.sqrt(3))
+    assert metrics.violation_count == 0
 
 
 def test_train_reference_models_locks_training_seed(monkeypatch):

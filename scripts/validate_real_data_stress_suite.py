@@ -18,12 +18,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.evaluation.real_data_validation import (
     CORRUPTION_DISPLAY_NAMES,
-    evaluate_models_on_signals,
     build_condition_signals,
+    evaluate_models_on_signals,
     load_calce_cells,
     summarize_condition,
     train_reference_models,
 )
+from src.evaluation.validation_run import ReportStatus, run_validation
 
 logging.basicConfig(
     level=logging.INFO,
@@ -187,7 +188,10 @@ def build_markdown_report(
     for protocol_name, protocol_label in PROTOCOL_LABELS.items():
         lines.append(f"## {protocol_label}")
         lines.append("")
-        lines.append("| Corruption | PINN RMSE (mean ± std) | PINN VR (mean ± std) | LSTM RMSE (mean ± std) | LSTM VR (mean ± std) | Hardest Fold |")
+        lines.append(
+            "| Corruption | PINN RMSE (mean ± std) | PINN VR (mean ± std) | "
+            "LSTM RMSE (mean ± std) | LSTM VR (mean ± std) | Hardest Fold |"
+        )
         lines.append("|------------|------------------------|----------------------|------------------------|----------------------|--------------|")
 
         for corruption in CORRUPTIONS:
@@ -224,8 +228,10 @@ def build_markdown_report(
             "## Interpretation",
             "",
             "- Same-cell and LOGO are reported separately to prevent protocol leakage in the repository narrative.",
-            "- Multi-seed statistics show whether the real-data conclusions are stable or just artifacts of one random corruption draw.",
-            "- Additional corruption families are reported as stress tests, not as replacements for the baseline Gaussian protocol.",
+            "- Multi-seed statistics show whether the real-data conclusions are stable "
+            "or just artifacts of one random corruption draw.",
+            "- Additional corruption families are reported as stress tests, "
+            "not as replacements for the baseline Gaussian protocol.",
         ]
     )
 
@@ -233,10 +239,7 @@ def build_markdown_report(
     logger.info("Stress-suite report saved: %s", output_path)
 
 
-def main() -> None:
-    output_dir = Path("robustness_results")
-    output_dir.mkdir(exist_ok=True)
-
+def _run(output_dir: Path) -> ReportStatus:
     cells = load_target_cells()
     same_cell_bundle = prepare_same_cell_protocol(cells)
     logo_bundle = prepare_logo_protocol(cells)
@@ -261,6 +264,11 @@ def main() -> None:
     logger.info("Detailed rows saved: %s", detailed_path)
     logger.info("Seed summary saved: %s", seed_summary_path)
     logger.info("Aggregated summary saved: %s", summary_path)
+    return "SUCCESS" if len(cells) == len(TARGET_CELLS) else "PARTIAL"
+
+
+def main() -> None:
+    run_validation("stress_suite", _run)
 
 
 if __name__ == "__main__":

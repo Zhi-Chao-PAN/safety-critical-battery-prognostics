@@ -2,9 +2,14 @@ import importlib.util
 from pathlib import Path
 
 import numpy as np
+import pytest
 
-from src.evaluation.real_data_validation import CellResult, ModelMetrics, evaluate_models_on_cell
-
+from src.evaluation.real_data_validation import (
+    CellResult,
+    InvalidCapacityPredictionError,
+    ModelMetrics,
+    evaluate_models_on_cell,
+)
 
 ROOT = Path(__file__).parent.parent.parent
 
@@ -18,7 +23,9 @@ def load_script_module(script_name: str):
     return module
 
 
-def build_dummy_result(cell_id: str, cycles: np.ndarray, capacity: np.ndarray, noisy_capacity: np.ndarray) -> CellResult:
+def build_dummy_result(
+    cell_id: str, cycles: np.ndarray, capacity: np.ndarray, noisy_capacity: np.ndarray
+) -> CellResult:
     metrics = ModelMetrics(
         rmse=0.0,
         violation_rate=0.0,
@@ -102,6 +109,126 @@ def test_validation_scripts_use_protocol_specific_titles():
     assert "Same-Cell Noise Robustness Report" in same_cell_source
     assert "Cross-Cell Results" not in same_cell_source
     assert "LOGO Cross-Cell Robustness Report" in logo_source
+
+
+@pytest.mark.parametrize(
+    ("script", "protocol", "artifacts"),
+    [
+        ("validate_real_data.py", "same_cell", ["real_data_validation.png", "real_data_validation_report.md"]),
+        (
+            "validate_real_data_logo.py",
+            "logo",
+            ["real_data_logo_validation.png", "real_data_logo_validation_report.md"],
+        ),
+        (
+            "validate_real_data_stress_suite.py",
+            "stress_suite",
+            [
+                "real_data_stress_suite_details.csv",
+                "real_data_stress_suite_seed_summary.csv",
+                "real_data_stress_suite_summary.csv",
+                "real_data_stress_suite_report.md",
+            ],
+        ),
+    ],
+)
+def test_validation_runs_isolate_success_and_failure(script, protocol, artifacts, tmp_path, monkeypatch):
+    module = load_script_module(script)
+    monkeypatch.chdir(tmp_path)
+    cells = ["CELL_A", "CELL_B"]
+    monkeypatch.setattr(module, "TARGET_CELLS", cells)
+    if protocol == "stress_suite":
+        monkeypatch.setattr(module, "SEEDS", [42])
+        monkeypatch.setattr(module, "CORRUPTIONS", ("gaussian",))
+    data_dir = tmp_path / "data" / "calce"
+    data_dir.mkdir(parents=True)
+    for cell in cells:
+        (data_dir / f"{cell}.csv").write_text(
+            "cycle,capacity\n" + "".join(f"{i},2.0\n" for i in range(1, 21))
+        )
+
+    output_root = tmp_path / "robustness_results"
+    output_root.mkdir()
+    historical = {name: f"historical {name}".encode() for name in artifacts}
+    for name, content in historical.items():
+        (output_root / name).write_bytes(content)
+
+    run_root = output_root / "runs" / protocol
+    evaluated_cells = []
+    second_value = 2.0
+
+    class SyntheticModel:
+        def predict(self, X, group_ids):
+            cell = group_ids[0]
+            evaluated_cells.append(cell)
+            mean = np.full(len(X), 2.0)
+            if cell == "CELL_B":
+                mean[1] = second_value
+            return mean, mean, mean
+
+    def fake_train_reference_models(cells, **kwargs):
+        (running,) = run_root.glob("*/RUNNING")
+        assert running.read_bytes() == b""
+        assert not (running.parent / "SUCCESS").exists()
+        return {"pinn": SyntheticModel(), "lstm": SyntheticModel()}
+
+    monkeypatch.setattr(module, "train_reference_models", fake_train_reference_models)
+    module.main()
+    (success,) = run_root.iterdir()
+    assert {path.name for path in success.iterdir()} == {*artifacts, "SUCCESS"}
+    assert (success / "SUCCESS").read_bytes() == b""
+    saved = {name: (success / name).read_bytes() for name in artifacts}
+    assert all(saved.values())
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, "TARGET_CELLS", [*cells, "MISSING"])
+        module.main()
+    (partial,) = set(run_root.iterdir()) - {success}
+    assert {path.name for path in partial.iterdir()} == {*artifacts, "PARTIAL"}
+    assert (partial / "PARTIAL").read_bytes() == b""
+
+    for second_value in (np.nan, np.inf, -np.inf):
+        previous_runs = set(run_root.iterdir())
+        evaluated_cells.clear()
+        with pytest.raises(InvalidCapacityPredictionError, match="CELL_B"):
+            module.main()
+        assert evaluated_cells[0] == "CELL_A"
+        (failed,) = set(run_root.iterdir()) - previous_runs
+        assert [path.name for path in failed.iterdir()] == ["FAILED"]
+        assert (failed / "FAILED").read_bytes() == b""
+
+    assert len(list(run_root.iterdir())) == 5
+
+    # A report writer can fail after a plot or CSV has already been written.
+    def fail_report(*args, **kwargs):
+        (running,) = run_root.glob("*/RUNNING")
+        assert not (running.parent / "SUCCESS").exists()
+        raise OSError("simulated report write failure")
+
+    second_value = 2.0
+    report_writer = "build_markdown_report" if protocol == "stress_suite" else "generate_report"
+    monkeypatch.setattr(module, report_writer, fail_report)
+    previous_runs = set(run_root.iterdir())
+    with pytest.raises(OSError, match="simulated report write failure"):
+        module.main()
+    (incomplete,) = set(run_root.iterdir()) - previous_runs
+    assert (incomplete / "FAILED").is_file()
+    assert not (incomplete / "RUNNING").exists()
+    assert not (incomplete / "SUCCESS").exists()
+    assert {name: (success / name).read_bytes() for name in artifacts} == saved
+    assert {name: (output_root / name).read_bytes() for name in artifacts} == historical
+
+
+@pytest.mark.parametrize(
+    ("script", "protocol"), [("validate_real_data.py", "same_cell"), ("validate_real_data_logo.py", "logo")]
+)
+def test_no_available_cells_mark_run_skipped(script, protocol, tmp_path, monkeypatch):
+    module = load_script_module(script)
+    monkeypatch.chdir(tmp_path)
+    module.main()
+    (skipped,) = (tmp_path / "robustness_results" / "runs" / protocol).iterdir()
+    assert [path.name for path in skipped.iterdir()] == ["SKIPPED"]
+    assert (skipped / "SKIPPED").read_bytes() == b""
 
 
 def test_readme_real_data_sections_match_current_evidence_state():

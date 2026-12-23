@@ -50,6 +50,10 @@ MODEL_COLORS = {
 }
 
 
+class InvalidCapacityPredictionError(ValueError):
+    """The model returned a capacity trajectory that cannot be scored."""
+
+
 @dataclass
 class ModelMetrics:
     """Metrics and predictions for a single model/condition pair."""
@@ -285,11 +289,30 @@ def train_reference_models(
     return {"pinn": pinn, "lstm": lstm}
 
 
-def _extract_mean_prediction(raw_prediction: tuple[np.ndarray, np.ndarray, np.ndarray] | np.ndarray) -> np.ndarray:
-    """Extract the mean trajectory from a model prediction return value."""
-    if isinstance(raw_prediction, tuple):
-        return raw_prediction[0]
-    return raw_prediction
+def _validated_mean_prediction(
+    raw_prediction: tuple[np.ndarray, np.ndarray, np.ndarray] | np.ndarray, n_cycles: int, context: str
+) -> np.ndarray:
+    """Validate the raw mean before padding, smoothing, and projection."""
+    try:
+        mean = raw_prediction[0] if isinstance(raw_prediction, tuple) else raw_prediction
+        mean_prediction = np.asarray(mean)
+    except (IndexError, TypeError, ValueError) as exc:
+        raise InvalidCapacityPredictionError(f"{context}: could not read a mean prediction vector") from exc
+    if mean_prediction.ndim != 1 or not 1 <= mean_prediction.size <= n_cycles:
+        raise InvalidCapacityPredictionError(
+            f"{context}: expected a 1-D mean with 1 to {n_cycles} predictions, got shape {mean_prediction.shape}"
+        )
+    if mean_prediction.dtype.kind not in "fiu":
+        raise InvalidCapacityPredictionError(
+            f"{context}: expected real numeric predictions, got {mean_prediction.dtype}"
+        )
+    # The running minimum can hide NaN or +inf behind an earlier finite value.
+    invalid = np.flatnonzero(~np.isfinite(mean_prediction))
+    if invalid.size:
+        raise InvalidCapacityPredictionError(f"{context}: non-finite mean prediction at output index {invalid[0]}")
+    if mean_prediction.dtype.kind in "iu":
+        return mean_prediction.astype(float)  # EMA must retain fractional values.
+    return mean_prediction
 
 
 def _predict_capacity(
@@ -297,14 +320,15 @@ def _predict_capacity(
     cell_id: str,
     cycles: np.ndarray,
     capacity_signal: np.ndarray,
+    *,
+    model_name: str,
+    condition: str,
 ) -> np.ndarray:
     """Predict a capacity trajectory and align it back to full cell length."""
     X_eval = create_feature_matrix(cycles, capacity_signal)
     raw_prediction = model.predict(X_eval, group_ids=np.repeat(cell_id, len(X_eval)))
-    mean_prediction = _extract_mean_prediction(raw_prediction)
-
-    if len(mean_prediction) == 0:
-        raise ValueError(f"Model produced no predictions for cell {cell_id}")
+    context = f"cell={cell_id}, model={model_name}, condition={condition}"
+    mean_prediction = _validated_mean_prediction(raw_prediction, len(cycles), context)
 
     if len(mean_prediction) < len(capacity_signal):
         pad_width = len(capacity_signal) - len(mean_prediction)
@@ -328,13 +352,17 @@ def evaluate_models_on_signals(
     highlighted_condition = scatter_condition
     if highlighted_condition is None:
         highlighted_condition = next((name for name in signals if name != "clean"), None)
-    noisy_capacity = None if highlighted_condition is None else np.asarray(signals[highlighted_condition], dtype=np.float64)
+    noisy_capacity = (
+        None if highlighted_condition is None else np.asarray(signals[highlighted_condition], dtype=np.float64)
+    )
 
     evaluations: dict[str, dict[str, ModelMetrics]] = {}
     for model_name, model in models.items():
         condition_results: dict[str, ModelMetrics] = {}
         for condition, signal in signals.items():
-            predicted_capacity = _predict_capacity(model, cell_id, cycles, signal)
+            predicted_capacity = _predict_capacity(
+                model, cell_id, cycles, signal, model_name=model_name, condition=condition
+            )
             rmse = float(np.sqrt(np.mean((predicted_capacity - capacity) ** 2)))
             violations, violation_rate = compute_violations(predicted_capacity)
             condition_results[condition] = ModelMetrics(

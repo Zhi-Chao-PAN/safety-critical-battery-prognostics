@@ -183,6 +183,32 @@ These values come from earlier repository reports and are environment-specific; 
 
 ## 🚀 Quick Start
 
+### Offline synthetic scoring example
+
+Use a Python 3.10+ environment with the core dependencies from `pyproject.toml`
+(for example, `uv pip install -r pyproject.toml` in an active virtual environment).
+The example runs on the CPU with three in-memory cycles. It requires no cell
+files, network access, or model weights. From the repository root, run each case:
+
+```sh
+python examples/synthetic_capacity_report.py
+python examples/synthetic_capacity_report.py --inject-nan
+```
+
+Each command logs a fresh directory under `robustness_results/runs/synthetic/`
+in the current working directory. You can also invoke the script by absolute
+path from another directory. Both JSON reports identify their source as `synthetic`.
+
+| Case | Exit code | Files in this run | Expected result |
+|------|-----------|-------------------|-----------------|
+| Constant baseline | 0 | `SUCCESS`, `report.json` | Each reference is 2.0 Ah and each prediction is 1.5 Ah. RMSE is 0.5 Ah, with 0 upward steps in 2 adjacent pairs. |
+| `--inject-nan` | 1 | `FAILED`, `failure.json` | The scorer rejects the second prediction (index 1). The report records the error and omits metrics. |
+
+These synthetic values illustrate the scoring and reporting code. They provide
+no evidence of battery performance or operational safety.
+
+### Research environment and demonstrations
+
 ```bash
 # Clone
 git clone https://github.com/Zhi-Chao-PAN/safety-critical-battery-prognostics.git
@@ -209,6 +235,13 @@ python scripts/validate_real_data_logo.py
 # Run unit tests
 python -m pytest tests/ -v
 ```
+
+The same-cell, LOGO, and corruption stress scripts check the model's mean capacity
+trajectory before smoothing or monotonic projection. A non-finite value stops the
+run before it writes a summary. The error identifies the cell, model, condition,
+and index in the raw prediction. Each invocation logs its own output directory
+under `robustness_results/runs/<protocol>/<run-id>/`. The top-level reports in
+`robustness_results/` are the repository's historical snapshots.
 
 ---
 
@@ -279,19 +312,30 @@ python scripts/ablation_defense_layers.py
 
 # Reproduce same-cell noise validation (Table IV in paper)
 python scripts/validate_real_data.py
-# → robustness_results/real_data_validation.png
-# → robustness_results/real_data_validation_report.md
+# → robustness_results/runs/same_cell/<run-id>/real_data_validation.png
+# → robustness_results/runs/same_cell/<run-id>/real_data_validation_report.md
 
 # Reproduce LOGO cross-cell validation
 python scripts/validate_real_data_logo.py
-# → robustness_results/real_data_logo_validation.png
-# → robustness_results/real_data_logo_validation_report.md
+# → robustness_results/runs/logo/<run-id>/real_data_logo_validation.png
+# → robustness_results/runs/logo/<run-id>/real_data_logo_validation_report.md
 
 # Reproduce the multi-seed corruption stress suite
 python scripts/validate_real_data_stress_suite.py
-# → robustness_results/real_data_stress_suite_report.md
-# → robustness_results/real_data_stress_suite_summary.csv
+# → robustness_results/runs/stress_suite/<run-id>/real_data_stress_suite_report.md
+# → robustness_results/runs/stress_suite/<run-id>/real_data_stress_suite_summary.csv
 ```
+
+Use the directory logged by the invocation you are checking. Its marker records
+whether the report is ready.
+
+| Marker | Meaning |
+|--------|---------|
+| `SUCCESS` | All target cells completed and the script finished writing its outputs. |
+| `PARTIAL` | The report covers a subset of the target cells. |
+| `SKIPPED` | The same-cell or LOGO script had insufficient input to start evaluation. |
+| `FAILED` | The run raised an error. Files in this directory may be incomplete. |
+| `RUNNING` | The run is in progress or stopped before it could record an outcome. |
 
 ---
 

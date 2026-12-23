@@ -18,12 +18,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.evaluation.real_data_validation import (
     CellResult,
+    InvalidCapacityPredictionError,
     evaluate_models_on_cell,
     generate_figure,
     generate_report,
     load_calce_cells,
     train_reference_models,
 )
+from src.evaluation.validation_run import ReportStatus, run_validation
 
 logging.basicConfig(
     level=logging.INFO,
@@ -78,10 +80,7 @@ def run_logo_fold(
     return result
 
 
-def main():
-    output_dir = Path("robustness_results")
-    output_dir.mkdir(exist_ok=True)
-
+def _run(output_dir: Path) -> ReportStatus:
     cell_paths = [Path("data/calce") / f"{cell_name}.csv" for cell_name in TARGET_CELLS]
     missing = [str(path) for path in cell_paths if not path.exists()]
     for path in missing:
@@ -89,8 +88,8 @@ def main():
 
     cell_paths = [path for path in cell_paths if path.exists()]
     if len(cell_paths) < 2:
-        logger.error("LOGO validation requires at least two available CALCE cells.")
-        return
+        logger.warning("LOGO validation requires at least two available CALCE cells.")
+        return "SKIPPED"
 
     cells = load_calce_cells(cell_paths)
     results: list[CellResult] = []
@@ -99,12 +98,13 @@ def main():
             continue
         try:
             results.append(run_logo_fold(held_out_cell, cells))
+        except InvalidCapacityPredictionError:
+            raise
         except Exception as exc:
             logger.error("Failed on held-out cell %s: %s", held_out_cell, exc)
 
     if not results:
-        logger.error("No LOGO folds completed successfully.")
-        return
+        raise RuntimeError("All attempted LOGO folds failed")
 
     generate_figure(
         results,
@@ -158,6 +158,11 @@ def main():
             lstm_noisy.rmse,
             lstm_noisy.violation_rate,
         )
+    return "SUCCESS" if len(results) == len(TARGET_CELLS) else "PARTIAL"
+
+
+def main() -> None:
+    run_validation("logo", _run)
 
 
 if __name__ == "__main__":

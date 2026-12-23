@@ -19,12 +19,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.evaluation.real_data_validation import (
     CellResult,
+    InvalidCapacityPredictionError,
     evaluate_models_on_cell,
     generate_figure,
     generate_report,
     load_calce_cell,
     train_reference_models,
 )
+from src.evaluation.validation_run import ReportStatus, run_validation
 
 logging.basicConfig(
     level=logging.INFO,
@@ -76,12 +78,10 @@ def run_cell_experiment(cell_path: Path, noise_level: float = 0.5, seed: int = 4
     return result
 
 
-def main():
-    output_dir = Path("robustness_results")
-    output_dir.mkdir(exist_ok=True)
-
+def _run(output_dir: Path) -> ReportStatus:
     calce_dir = Path("data/calce")
     results: list[CellResult] = []
+    failed_cells = 0
 
     for cell_name in TARGET_CELLS:
         cell_path = calce_dir / f"{cell_name}.csv"
@@ -90,12 +90,17 @@ def main():
             continue
         try:
             results.append(run_cell_experiment(cell_path))
+        except InvalidCapacityPredictionError:
+            raise
         except Exception as exc:
+            failed_cells += 1
             logger.error("Failed on %s: %s", cell_name, exc)
 
     if not results:
-        logger.error("No cells processed successfully.")
-        return
+        if failed_cells:
+            raise RuntimeError(f"All {failed_cells} attempted same-cell evaluations failed")
+        logger.warning("No cell files available for same-cell evaluation.")
+        return "SKIPPED"
 
     logger.info("\n%s", "=" * 60)
     logger.info("Generating same-cell noise robustness summary (%d cells)...", len(results))
@@ -137,6 +142,11 @@ def main():
             lstm.violation_rate,
         )
     logger.info("%s", "=" * 60)
+    return "SUCCESS" if len(results) == len(TARGET_CELLS) else "PARTIAL"
+
+
+def main() -> None:
+    run_validation("same_cell", _run)
 
 
 if __name__ == "__main__":

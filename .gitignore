@@ -13,6 +13,7 @@ data/external/
 autodl-tmp/
 
 # Outputs - keep important figures in git but ignore auto-generated ones
+robustness_results/runs/
 results/
 checkpoints/
 logs/
